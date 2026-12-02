@@ -111,6 +111,22 @@ docker run --rm -p 18001:18001 -e QUARKUS_OTEL_SDK_DISABLED=true tfm-ms-products
 
 La imagen parte de una base mínima fijada por digest, corre con un usuario sin privilegios (`1001`) e incluye en la etiqueta `org.opencontainers.image.revision` el commit del que se construyó. Medido en local: arranque en unos 20 ms y unos 11 MB de memoria recién iniciada, frente a 1,2 s y unos 214 MB en JVM.
 
+## Integración continua y despliegue
+
+Cada push a `main` que cambie código (`src/`, `pom.xml`) ejecuta `.github/workflows/ci.yml` en GitHub Actions:
+
+1. Compila el binario nativo y construye la imagen con `Dockerfile.native-micro`.
+2. La publica en `ghcr.io/arieldevops2026/tfm-ms-products:<sha corto>`.
+3. Abre un pull request en [`tfm-gitops`](https://github.com/arieldevops2026/tfm-gitops) que actualiza `apps/tfm/base/ms-products.yaml`: la imagen **fijada por digest** y `APP_VERSION` con el sha corto del commit.
+
+El CI **no despliega**. El despliegue ocurre al fusionar ese pull request: Argo CD aplica el cambio en el clúster. Así, cada versión que aparece en métricas, trazas y logs (`service_version`) se rastrea hasta su commit de origen.
+
+En el clúster, `APP_ENVIRONMENT` vale `k3s-local` y la telemetría se envía al OpenTelemetry Collector del namespace `observability`. Esa configuración está en el manifiesto de `tfm-gitops`, no en este repositorio.
+
+Este servicio se despliega siempre como un `Deployment` de Kubernetes con actualización gradual: los experimentos de canary se centran en `ms-orders`.
+
+Para abrir el pull request, el workflow necesita el secret `GITOPS_TOKEN`: un token de acceso con permisos de escritura de contenido y pull requests solo sobre `tfm-gitops`.
+
 ## Limitaciones
 
 - Datos en memoria: no hay persistencia ni escritura.
